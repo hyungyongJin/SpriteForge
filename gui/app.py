@@ -29,11 +29,20 @@ STYLES = {
         "checkpoint": DEFAULT_CHECKPOINT,
         "template": CHAR_PROMPT_TEMPLATE,
     },
-    "일러스트 (원화)": {
+    # Illustrious는 Danbooru 태그 학습 — 자연어("flat magenta background")는
+    # 무시하고 회색 그라데이션을 그림. 부루 태그로 지시해야 함 (실측 검증)
+    "애니 일러스트": {
         "checkpoint": "Illustrious-XL-v0.1.safetensors",
-        "template": ("anime concept art, {subject}, single character, "
-                     "full body illustration, front view, standing idle pose, "
-                     "centered, flat magenta background"),
+        "template": ("anime concept art, {subject}, solo, full body, "
+                     "front view, standing, (simple background:1.2), "
+                     "(pink background:1.3)"),
+    },
+    "반실사 원화": {
+        "checkpoint": "sd_xl_base_1.0.safetensors",
+        "template": ("fantasy concept art, painterly style, {subject}, "
+                     "single character, full body, front view, standing idle "
+                     "pose, centered, detailed digital painting, "
+                     "(flat solid magenta background:1.4)"),
     },
 }
 
@@ -78,6 +87,7 @@ def gen_reference(style: str, subject: str, seed: float,
 
     out = output_dir() / f"{_stem(subject)}_char_{int(time.time())}.png"
     best.save(out)
+    out.with_name(out.stem + "_raw.png").write_bytes(raw)  # 원본도 보존
     write_meta(out, wf, mode="single", style=style)
     return best, str(out), gr.update(value=str(out))
 

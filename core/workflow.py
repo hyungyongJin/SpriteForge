@@ -12,7 +12,7 @@ SHEET_PROMPT_TEMPLATE = (
 
 CHAR_PROMPT_TEMPLATE = (
     "pixel art, {subject}, single character, front view, idle standing pose, "
-    "full body, centered, flat magenta background"
+    "full body, centered, (flat solid magenta background:1.3)"
 )
 
 IPADAPTER_MODEL = "ip-adapter_sdxl.bin"
@@ -23,7 +23,10 @@ DEFAULT_NEGATIVE = (
     "blurry, realistic, photo, 3d render, text, watermark, signature, "
     "cropped, cut off, multiple characters overlapping, inconsistent design, "
     # 설정화풍 참조 사용 시 의상 파츠 단품이 시트에 섞이는 것 방지
-    "clothing parts, item chart, equipment breakdown, accessories sheet"
+    "clothing parts, item chart, equipment breakdown, accessories sheet, "
+    # 크로마키 전제: 배경은 반드시 단색 평면이어야 함
+    "gradient background, background scenery, shaded background, "
+    "magic particle effects floating in background"
 )
 
 
