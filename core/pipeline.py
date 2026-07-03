@@ -5,11 +5,7 @@
     python -m core.pipeline "slime monster" --size 64 --colors 16 --seed 42
 """
 import argparse
-import io
-import sys
 from pathlib import Path
-
-from PIL import Image
 
 from .comfy_client import ComfyClient
 from .workflow import build_txt2img, SHEET_PROMPT_TEMPLATE, CHAR_PROMPT_TEMPLATE
@@ -22,10 +18,10 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         seed: int | None, checkpoint: str | None, raw_prompt: bool,
         host: str, single: bool = False, ref: str | None = None,
         ref_weight: float = 0.4, pose: str | None = None,
-        pose_strength: float = 0.7) -> Path:
+        pose_strength: float = 0.7, keep_alive: bool = False) -> Path:
+    from . import server
+    server.ensure_up(host)
     client = ComfyClient(host)
-    if not client.is_alive():
-        sys.exit(f"ComfyUI not reachable at {host} — 서버를 먼저 실행하세요")
 
     template = CHAR_PROMPT_TEMPLATE if single else SHEET_PROMPT_TEMPLATE
     prompt = subject if raw_prompt else template.format(subject=subject)
@@ -43,9 +39,14 @@ def run(subject: str, size: int, colors: int, grid: str | None,
     wf = build_txt2img(prompt, **kwargs)
 
     print(f"[1/4] queueing: {prompt[:80]}...")
-    pid = client.queue(wf)
-    entry = client.wait(pid)
-    raw = client.fetch_images(entry)[0]
+    try:
+        pid = client.queue(wf)
+        entry = client.wait(pid)
+        raw = client.fetch_images(entry)[0]
+    finally:
+        # 생성만 끝나면 서버는 내린다 — 후처리는 CPU 작업 (--keep-alive로 유지)
+        if not keep_alive:
+            server.shutdown()
 
     OUTPUT_DIR.mkdir(exist_ok=True)
     stem = "".join(ch if ch.isalnum() or ch in "-_" else "_"
@@ -102,10 +103,13 @@ def main():
     ap.add_argument("--pose", default=None,
                     help="포즈 스케치 경로 → ProMax ControlNet(scribble)")
     ap.add_argument("--pose-strength", type=float, default=0.7)
+    ap.add_argument("--keep-alive", action="store_true",
+                    help="생성 후 ComfyUI 서버를 내리지 않음 (연속 작업용)")
     a = ap.parse_args()
     run(a.subject, a.size, a.colors, a.grid,
         a.seed, a.checkpoint, a.raw_prompt, a.host,
-        a.single, a.ref, a.ref_weight, a.pose, a.pose_strength)
+        a.single, a.ref, a.ref_weight, a.pose, a.pose_strength,
+        a.keep_alive)
 
 
 if __name__ == "__main__":

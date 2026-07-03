@@ -28,7 +28,9 @@
   - **사용 지침: 스케치 비율이 실루엣을 지배** — 뚱뚱한 캐릭터는 스케치도 뚱뚱하게 그릴 것
 - 검증 (2026-07-03): **원화 참조 → 픽셀 시트 변환 가능** — 1단계 Illustrious-XL(`--single --raw-prompt --checkpoint Illustrious-XL-v0.1.safetensors`)로 일러스트 캐릭터 생성 → 2단계 --ref로 픽셀 시트. 정체성(빨간 후드망토·갈색머리·부츠) 이전 확인
   - 부작용: 참조가 캐릭터 설정화풍이면 시트에 의상 파츠(후드·부츠 단품)가 별도 스프라이트로 섞임 → 네거티브에 "clothing parts, item chart" 추가 또는 GUI에서 셀 선택 삭제로 대응 예정
-- 다음: Gradio GUI — 1단계 스타일 선택(도트/일러스트 = 체크포인트+프롬프트 틀 매핑) 포함
+- ComfyUI 서버 수명주기 자동화 (2026-07-03): 파이프라인이 자동 기동 → 생성 → 자동 종료 (RAM/VRAM 반환). `core/server.py`, 연속 작업은 `--keep-alive`. 콜드스타트·종료 경로 모두 실측 검증
+- Aseprite 연계: MCP 아님, 앱 구매 — 시트 PNG를 열어 수동 터치업 (파이프라인 밖, 기존 합의 유지)
+- 다음: Gradio GUI — 1단계 스타일 선택(도트/일러스트 = 체크포인트+프롬프트 틀 매핑) 포함, 연속 생성 시 keep_alive 사용
 
 ## 검증된 사전 지식 (ProjectD에서 이관, 2026-07-02 파일럿)
 - pixelArtDiffusionXL_spriteShaper txt2img 4방향 단일시트: 성공. 이미지 내 일관성 양호, 13s/배치(1024x512 x2, 4070 Ti)
