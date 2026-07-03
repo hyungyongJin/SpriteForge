@@ -19,6 +19,36 @@ CHAR_PROMPT_TEMPLATE = (
 BG_COLORS = ["magenta", "green"]
 
 
+# 사용자가 묘사 칸에 스타일·구도 문구까지 붙여넣는 경우가 흔함 —
+# 템플릿과 중복·충돌해 구도가 깨지므로 (실측: single character vs 2x2 grid 충돌
+# → 배경 지시까지 무시됨) 쉼표 구분 조각 단위로 걸러낸다
+_SUBJECT_NOISE = {
+    "pixel art", "sprite sheet", "pixel art sprite sheet",
+    "single character", "solo", "1girl", "1boy",
+    "front view", "back view", "left side view", "right side view",
+    "side view", "full body", "full body illustration", "centered",
+    "centered in each cell", "standing", "idle", "idle pose",
+    "idle standing pose", "standing idle pose",
+    "anime concept art", "fantasy concept art", "concept art",
+    "painterly style", "detailed digital painting",
+    "consistent character design",
+}
+
+
+def clean_subject(subject: str) -> str:
+    """묘사에서 템플릿 중복 문구 제거 (쉼표 조각이 노이즈와 일치하거나
+    background를 언급하면 삭제)."""
+    parts = []
+    for seg in subject.split(","):
+        s = seg.strip().strip(".")
+        core = s.lower().strip("()")
+        core = core.split(":")[0].strip("() ")  # (phrase:1.3) 가중치 제거
+        if not s or core in _SUBJECT_NOISE or "background" in core:
+            continue
+        parts.append(s)
+    return ", ".join(parts) if parts else subject.strip()
+
+
 def negative_for_bg(bg: str, base: str | None = None) -> str:
     """배경 키 색이 옷으로 번지는 것(color bleed)을 막는 네거티브.
 

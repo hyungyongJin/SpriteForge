@@ -17,7 +17,7 @@ from PIL import Image
 from core.comfy_client import ComfyClient
 from core.workflow import (build_txt2img, SHEET_PROMPT_TEMPLATE,
                            CHAR_PROMPT_TEMPLATE, DEFAULT_CHECKPOINT,
-                           negative_for_bg)
+                           negative_for_bg, clean_subject)
 from core import postprocess as pp
 from core import server
 from core.pipeline import write_meta, output_dir
@@ -78,6 +78,7 @@ def gen_reference(style: str, subject: str, seed: float, bg: str,
     if not subject.strip():
         raise gr.Error("캐릭터 묘사를 입력하세요")
     cfg = STYLES[style]
+    subject = clean_subject(subject)
     bg_word = cfg.get("bg_map", {}).get(bg, bg)
     prompt = cfg["template"].format(subject=subject, bg=bg_word)
     seed_i = None if seed < 0 else int(seed)
@@ -113,13 +114,22 @@ def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
               seed: float, godot: bool, bg: str, progress=gr.Progress()):
     if not subject.strip():
         raise gr.Error("캐릭터 묘사를 입력하세요")
-    prompt = SHEET_PROMPT_TEMPLATE.format(subject=subject, bg=bg)
+    subject = clean_subject(subject)
     seed_i = None if seed < 0 else int(seed)
 
     kwargs = {}
     if ref_path and Path(ref_path).is_file():
-        kwargs["ref_image"] = _upload(ref_path)
+        ref_bytes = Path(ref_path).read_bytes()
+        if bg == "auto":
+            bg = pp.pick_bg(ref_bytes)
+            gr.Info(f"배경 키 색 자동 선택: {bg}")
+        server.ensure_up(HOST)
+        kwargs["ref_image"] = ComfyClient(HOST).upload_image(
+            pp.flatten_ref(ref_bytes, bg), Path(ref_path).name)
         kwargs["ref_weight"] = ref_weight
+    elif bg == "auto":
+        bg = "magenta"
+    prompt = SHEET_PROMPT_TEMPLATE.format(subject=subject, bg=bg)
     if pose_img is not None:
         tmp = output_dir() / "_pose_upload.png"
         Image.fromarray(pose_img).save(tmp)
@@ -237,9 +247,10 @@ with gr.Blocks(title="SpriteForge") as app:
                     colors_in = gr.Slider(8, 64, value=32, step=4,
                                           label="팔레트 색 수")
                 seed2 = gr.Number(value=-1, label="시드 (-1 = 랜덤)", precision=0)
-                bg2 = gr.Radio(["magenta", "green"], value="magenta",
+                bg2 = gr.Radio(["auto", "magenta", "green"], value="auto",
                                label="배경 키 색",
-                               info="옷이 마젠타·핑크·보라 계열이면 green으로")
+                               info="auto: 참조 캐릭터 색을 분석해 충돌 없는 "
+                                    "쪽 자동 선택 (어두운 옷·보라 계열 → green)")
                 godot_chk = gr.Checkbox(value=True, label="Godot .tres도 생성")
                 btn2 = gr.Button("시트 생성", variant="primary")
             with gr.Column(scale=2):

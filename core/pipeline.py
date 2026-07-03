@@ -52,6 +52,9 @@ def run(subject: str, size: int, colors: int, grid: str | None,
     client = ComfyClient(host)
 
     template = CHAR_PROMPT_TEMPLATE if single else SHEET_PROMPT_TEMPLATE
+    if not raw_prompt:
+        from .workflow import clean_subject
+        subject = clean_subject(subject)
     prompt = subject if raw_prompt else template.format(subject=subject, bg=bg)
     kwargs = {"seed": seed}
     if not raw_prompt:
@@ -60,7 +63,7 @@ def run(subject: str, size: int, colors: int, grid: str | None,
     if checkpoint:
         kwargs["checkpoint"] = checkpoint
     if ref:
-        ref_bytes = Path(ref).read_bytes()
+        ref_bytes = pp.flatten_ref(Path(ref).read_bytes(), bg)
         kwargs["ref_image"] = client.upload_image(ref_bytes, Path(ref).name)
         kwargs["ref_weight"] = ref_weight
     if pose:

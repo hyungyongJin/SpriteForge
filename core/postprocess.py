@@ -62,6 +62,47 @@ def remove_background_auto(png_bytes: bytes, tol: int = 40) -> Image.Image:
     return soft if soft_frac > frac * 1.5 else hard
 
 
+BG_RGB = {"magenta": (255, 0, 255), "green": (0, 255, 0)}
+
+
+def flatten_ref(png_bytes: bytes, bg: str = "magenta") -> bytes:
+    """참조 이미지의 투명 영역을 크로마키 색으로 합성.
+
+    ComfyUI LoadImage는 투명을 검정으로 깔아서 IPAdapter가 '어두운 배경'을
+    학습 → 생성물 배경까지 어두워짐 (실측). 키 색으로 깔면 배경 지시를 강화.
+    """
+    img = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+    canvas = Image.new("RGBA", img.size, BG_RGB.get(bg, (255, 0, 255)) + (255,))
+    canvas.alpha_composite(img)
+    buf = io.BytesIO()
+    canvas.convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def pick_bg(ref_png: bytes) -> str:
+    """참조 캐릭터의 색 분포로 충돌이 적은 크로마키 색을 선택.
+
+    마젠타·핑크·보라 계열 옷 → green, 초록 계열 옷 → magenta.
+    어두운 팔레트(IPAdapter가 배경을 어둡게 끌고 감)도 green이 안전
+    (실측: 어두운 옷 + magenta 키 = 침식, green 키 = 정상).
+    """
+    import numpy as np
+
+    img = Image.open(io.BytesIO(ref_png)).convert("RGBA")
+    arr = np.asarray(img).astype(int)
+    op = arr[..., 3] > 128
+    if not op.any():
+        return "magenta"
+    r, g, b = (arr[..., i][op] for i in range(3))
+    magenta_like = ((r > 130) & (b > 100) & (g < r - 30)).mean()
+    green_like = ((g > 110) & (g > r + 20) & (g > b + 20)).mean()
+    dark = ((r + g + b) < 210).mean()
+    # 마젠타 충돌(비슷한 옷색 or 어두운 팔레트)이 크면 green
+    if magenta_like + dark * 0.5 > green_like:
+        return "green"
+    return "magenta"
+
+
 def remove_background_rembg(png_bytes: bytes) -> Image.Image:
     from rembg import remove  # 임포트가 느려서 지연 로드
     out = remove(png_bytes)

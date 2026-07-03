@@ -46,6 +46,9 @@
   - **color bleed**: 배경색 프롬프트가 옷에도 번짐(마젠타 배경→마젠타 로브) → `negative_for_bg()`로 "{bg} clothing..." 동적 네거티브. 키 색 선택 가능(magenta/green, CLI --bg, GUI 라디오, batch "bg")
   - **페인터리 침식**: tol_loose=120이 부드러운 명암을 타고 캐릭터 내부 제거(21%→6%) → `remove_background_auto()`: 결과 비정상(불투명<8%)이면 50으로 자동 폴백
   - 반실사 원화는 "배경 유지" 스타일로 전환(캐릭터 선택창 용도, 사용자 결정) — 크로마키 미적용, atmospheric 배경
+- 2단계 배경 붕괴 사건 해결 (2026-07-03, 마법사 실사용 보고 — 시트 침식+일관성 저하):
+  - 원인 3중: ① 묘사 칸에 템플릿 문구 오염(single character vs 2x2 grid 충돌) → `clean_subject()` 자동 정화 ② 투명 참조 PNG를 LoadImage가 검정으로 깔아 IPAdapter가 어두운 배경 유도 → `flatten_ref()` 키 색 합성 ③ **IPAdapter가 붙으면 배경색 지시가 참조 팔레트에 밀림** — 어두운 옷 캐릭터는 magenta 지시가 회색으로 나옴. 근본 대응: 키 색을 캐릭터 팔레트와 대비되게 선택
+  - `pick_bg()`: 참조 색 분포 분석해 키 색 자동 선택(GUI 기본 "auto") — 어두운·보라 계열 옷 → green (실측: magenta 8.5% 침식 vs green 43% 정상, 6포즈 일관성 확보)
 
 ## 검증된 사전 지식 (ProjectD에서 이관, 2026-07-02 파일럿)
 - pixelArtDiffusionXL_spriteShaper txt2img 4방향 단일시트: 성공. 이미지 내 일관성 양호, 13s/배치(1024x512 x2, 4070 Ti)
