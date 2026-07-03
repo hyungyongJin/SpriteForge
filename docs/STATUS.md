@@ -26,7 +26,9 @@
 - MVP ④ 완료 (2026-07-03): `--pose <스케치> [--pose-strength 0.7]` — ProMax union ControlNet(scribble 타입) 동작 확인. --ref와 동시 사용 가능
   - 합성 스케치(팔 든 치비)로 검증: 포즈 준수 확인, 정체성(--ref 병용)도 유지
   - **사용 지침: 스케치 비율이 실루엣을 지배** — 뚱뚱한 캐릭터는 스케치도 뚱뚱하게 그릴 것
-- 다음: Gradio GUI (코어 4슬롯 완성) 또는 일괄 큐잉
+- 검증 (2026-07-03): **원화 참조 → 픽셀 시트 변환 가능** — 1단계 Illustrious-XL(`--single --raw-prompt --checkpoint Illustrious-XL-v0.1.safetensors`)로 일러스트 캐릭터 생성 → 2단계 --ref로 픽셀 시트. 정체성(빨간 후드망토·갈색머리·부츠) 이전 확인
+  - 부작용: 참조가 캐릭터 설정화풍이면 시트에 의상 파츠(후드·부츠 단품)가 별도 스프라이트로 섞임 → 네거티브에 "clothing parts, item chart" 추가 또는 GUI에서 셀 선택 삭제로 대응 예정
+- 다음: Gradio GUI — 1단계 스타일 선택(도트/일러스트 = 체크포인트+프롬프트 틀 매핑) 포함
 
 ## 검증된 사전 지식 (ProjectD에서 이관, 2026-07-02 파일럿)
 - pixelArtDiffusionXL_spriteShaper txt2img 4방향 단일시트: 성공. 이미지 내 일관성 양호, 13s/배치(1024x512 x2, 4070 Ti)
