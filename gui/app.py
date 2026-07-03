@@ -1,0 +1,217 @@
+"""SpriteForge Gradio GUI.
+
+실행:  python3 -m gui.app   (http://127.0.0.1:7860)
+
+1단계: 참조 캐릭터 생성 (도트/일러스트 스타일 선택)
+2단계: 참조·포즈로 스프라이트 시트 생성 → 셀 선별 → 시트 재조립·저장
+서버: 생성 중에만 ComfyUI 유지, GUI 종료 시 자동 셧다운 (수동 버튼도 제공)
+"""
+import atexit
+import io
+import time
+from pathlib import Path
+
+import gradio as gr
+from PIL import Image
+
+from core.comfy_client import ComfyClient
+from core.workflow import (build_txt2img, SHEET_PROMPT_TEMPLATE,
+                           CHAR_PROMPT_TEMPLATE, DEFAULT_CHECKPOINT)
+from core import postprocess as pp
+from core import server
+
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
+HOST = "http://127.0.0.1:8188"
+
+STYLES = {
+    "도트 (픽셀아트)": {
+        "checkpoint": DEFAULT_CHECKPOINT,
+        "template": CHAR_PROMPT_TEMPLATE,
+    },
+    "일러스트 (원화)": {
+        "checkpoint": "Illustrious-XL-v0.1.safetensors",
+        "template": ("anime concept art, {subject}, single character, "
+                     "full body illustration, front view, standing idle pose, "
+                     "centered, flat magenta background"),
+    },
+}
+
+
+def _stem(subject: str) -> str:
+    words = "_".join(subject.split()[:4])
+    return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in words)
+
+
+def _generate(workflow: dict) -> bytes:
+    server.ensure_up(HOST)
+    client = ComfyClient(HOST)
+    pid = client.queue(workflow)
+    return client.fetch_images(client.wait(pid))[0]
+
+
+def _upload(path: str) -> str:
+    server.ensure_up(HOST)
+    p = Path(path)
+    return ComfyClient(HOST).upload_image(p.read_bytes(), p.name)
+
+
+# ---------- 1단계: 참조 캐릭터 ----------
+
+def gen_reference(style: str, subject: str, seed: float,
+                  progress=gr.Progress()):
+    if not subject.strip():
+        raise gr.Error("캐릭터 묘사를 입력하세요")
+    cfg = STYLES[style]
+    prompt = cfg["template"].format(subject=subject)
+    seed_i = None if seed < 0 else int(seed)
+
+    progress(0.1, desc="생성 중 (서버 기동 포함 최대 수 분)")
+    raw = _generate(build_txt2img(prompt, checkpoint=cfg["checkpoint"],
+                                  seed=seed_i))
+    progress(0.7, desc="배경 제거·캐릭터 추출")
+    nobg = pp.remove_background(raw)
+    cells = pp.detect_sprites(nobg)
+    if not cells:
+        raise gr.Error("캐릭터 검출 실패 — 다른 시드로 재시도하세요")
+    best = max(cells, key=lambda c: c.width * c.height)
+
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    out = OUTPUT_DIR / f"{_stem(subject)}_char_{int(time.time())}.png"
+    best.save(out)
+    return best, str(out), gr.update(value=str(out))
+
+
+# ---------- 2단계: 스프라이트 시트 ----------
+
+def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
+              pose_strength: float, size: int, colors: int,
+              seed: float, progress=gr.Progress()):
+    if not subject.strip():
+        raise gr.Error("캐릭터 묘사를 입력하세요")
+    prompt = SHEET_PROMPT_TEMPLATE.format(subject=subject)
+    seed_i = None if seed < 0 else int(seed)
+
+    kwargs = {}
+    if ref_path and Path(ref_path).is_file():
+        kwargs["ref_image"] = _upload(ref_path)
+        kwargs["ref_weight"] = ref_weight
+    if pose_img is not None:
+        tmp = OUTPUT_DIR / "_pose_upload.png"
+        OUTPUT_DIR.mkdir(exist_ok=True)
+        Image.fromarray(pose_img).save(tmp)
+        kwargs["pose_image"] = _upload(str(tmp))
+        kwargs["pose_strength"] = pose_strength
+
+    progress(0.1, desc="생성 중 (서버 기동 포함 최대 수 분)")
+    raw = _generate(build_txt2img(prompt, seed=seed_i, **kwargs))
+    progress(0.6, desc="배경 제거")
+    nobg = pp.remove_background(raw)
+    progress(0.8, desc="스프라이트 검출")
+    cells = pp.detect_sprites(nobg)
+    if not cells:
+        raise gr.Error("스프라이트 검출 실패 — 시드를 바꾸거나 프롬프트를 조정하세요")
+
+    sprites = [pp.cell_to_sprite(c, int(size)) for c in cells]
+    gallery = [(s.resize((s.width * 4, s.height * 4), Image.NEAREST), f"{i}")
+               for i, s in enumerate(sprites)]
+    keep = [str(i) for i in range(len(sprites))]
+    raw_img = Image.open(io.BytesIO(raw))
+    # 시트는 선별 후 조립 — 우선 전체로 초기 시트 생성
+    sheet_img, sheet_path = assemble(sprites, keep, subject, int(colors))
+    return (raw_img, gallery, sprites,
+            gr.update(choices=keep, value=keep),
+            sheet_img, sheet_path)
+
+
+def assemble(sprites: list, keep: list[str], subject: str, colors: int):
+    chosen = [sprites[int(i)] for i in keep] if keep else sprites
+    if not chosen:
+        raise gr.Error("최소 1개 셀을 선택하세요")
+    cols = min(4, len(chosen))
+    sheet = pp.quantize_rgba(pp.assemble_sheet(chosen, cols), int(colors))
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    out = OUTPUT_DIR / f"{_stem(subject)}_{chosen[0].width}px_{int(time.time())}.png"
+    sheet.save(out)
+    preview = sheet.resize((sheet.width * 4, sheet.height * 4), Image.NEAREST)
+    return preview, str(out)
+
+
+def reassemble(sprites: list, keep: list[str], subject: str, colors: float):
+    if not sprites:
+        raise gr.Error("먼저 시트를 생성하세요")
+    return assemble(sprites, keep, subject, int(colors))
+
+
+def stop_server():
+    server.shutdown()
+    return "서버 종료됨"
+
+
+# ---------- UI ----------
+
+with gr.Blocks(title="SpriteForge") as app:
+    gr.Markdown("# SpriteForge — 프롬프트 → 스프라이트 시트")
+
+    with gr.Tab("1단계: 참조 캐릭터"):
+        with gr.Row():
+            with gr.Column():
+                style = gr.Radio(list(STYLES), value=list(STYLES)[0],
+                                 label="스타일")
+                subj1 = gr.Textbox(label="캐릭터 묘사 (영어)",
+                                   placeholder="green slime monster wearing a red wizard hat")
+                seed1 = gr.Number(value=-1, label="시드 (-1 = 랜덤)", precision=0)
+                btn1 = gr.Button("참조 캐릭터 생성", variant="primary")
+            with gr.Column():
+                ref_view = gr.Image(label="참조 캐릭터", type="pil")
+                ref_path_box = gr.Textbox(label="저장 경로", interactive=False)
+
+    with gr.Tab("2단계: 스프라이트 시트"):
+        with gr.Row():
+            with gr.Column(scale=1):
+                subj2 = gr.Textbox(label="캐릭터 묘사 (영어)")
+                ref_path_in = gr.Textbox(
+                    label="참조 이미지 경로 (1단계에서 자동 입력, 비우면 미사용)")
+                pose_in = gr.Image(label="포즈 스케치 (선택)", type="numpy",
+                                   sources=["upload", "clipboard"])
+                with gr.Row():
+                    ref_w = gr.Slider(0.0, 1.0, value=0.4, step=0.05,
+                                      label="참조 강도")
+                    pose_s = gr.Slider(0.0, 1.5, value=0.7, step=0.05,
+                                       label="포즈 강도")
+                with gr.Row():
+                    size_in = gr.Dropdown([32, 48, 64, 96, 128], value=32,
+                                          label="스프라이트 크기(px)")
+                    colors_in = gr.Slider(8, 64, value=32, step=4,
+                                          label="팔레트 색 수")
+                seed2 = gr.Number(value=-1, label="시드 (-1 = 랜덤)", precision=0)
+                btn2 = gr.Button("시트 생성", variant="primary")
+            with gr.Column(scale=2):
+                raw_view = gr.Image(label="생성 원본 (1024px)", type="pil")
+                cell_gallery = gr.Gallery(label="검출된 스프라이트 (×4 확대)",
+                                          columns=6, height=220)
+                keep_in = gr.CheckboxGroup(label="시트에 포함할 셀", choices=[])
+                btn_re = gr.Button("선택 셀로 시트 재조립")
+                sheet_view = gr.Image(label="최종 시트 (×4 미리보기)", type="pil")
+                sheet_file = gr.File(label="시트 PNG 다운로드")
+
+    with gr.Row():
+        btn_stop = gr.Button("ComfyUI 서버 종료 (VRAM 반환)")
+        server_msg = gr.Textbox(show_label=False, interactive=False, scale=2)
+
+    sprites_state = gr.State([])
+
+    btn1.click(gen_reference, [style, subj1, seed1],
+               [ref_view, ref_path_box, ref_path_in])
+    btn2.click(gen_sheet,
+               [subj2, ref_path_in, pose_in, ref_w, pose_s,
+                size_in, colors_in, seed2],
+               [raw_view, cell_gallery, sprites_state, keep_in,
+                sheet_view, sheet_file])
+    btn_re.click(reassemble, [sprites_state, keep_in, subj2, colors_in],
+                 [sheet_view, sheet_file])
+    btn_stop.click(stop_server, [], [server_msg])
+
+atexit.register(server.shutdown)  # GUI 종료 시 서버도 내림
+
+if __name__ == "__main__":
+    app.launch(server_name="127.0.0.1", server_port=7860, inbrowser=False)
