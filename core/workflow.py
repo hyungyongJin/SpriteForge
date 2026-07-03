@@ -7,13 +7,27 @@ DEFAULT_CHECKPOINT = "pixelArtDiffusionXL_spriteShaper.safetensors"
 SHEET_PROMPT_TEMPLATE = (
     "pixel art sprite sheet, {subject}, "
     "4 views of the same character in a 2x2 grid: front view, back view, left side view, right side view, "
-    "full body, centered in each cell, flat magenta background, consistent character design"
+    "full body, centered in each cell, (flat solid {bg} background:1.3), consistent character design"
 )
 
 CHAR_PROMPT_TEMPLATE = (
     "pixel art, {subject}, single character, front view, idle standing pose, "
-    "full body, centered, (flat solid magenta background:1.3)"
+    "full body, centered, (flat solid {bg} background:1.3)"
 )
+
+# 크로마키 키 색 — 캐릭터 옷 색과 겹치면 통째로 지워지므로 선택 가능해야 함
+BG_COLORS = ["magenta", "green"]
+
+
+def negative_for_bg(bg: str, base: str | None = None) -> str:
+    """배경 키 색이 옷으로 번지는 것(color bleed)을 막는 네거티브.
+
+    배경색을 프롬프트에 지시하면 모델이 그 색을 의상에도 칠해버려
+    크로마키가 캐릭터를 침식함 (마젠타·그린 모두 실측 재현).
+    """
+    base = base or DEFAULT_NEGATIVE
+    return (f"{base}, {bg} clothing, {bg} dress, {bg} robe, {bg} armor, "
+            f"{bg} outfit, character wearing {bg}")
 
 IPADAPTER_MODEL = "ip-adapter_sdxl.bin"
 CLIP_VISION_MODEL = "ViT-bigG-14-laion2B-39B-b160k.safetensors"

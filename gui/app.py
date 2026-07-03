@@ -16,7 +16,8 @@ from PIL import Image
 
 from core.comfy_client import ComfyClient
 from core.workflow import (build_txt2img, SHEET_PROMPT_TEMPLATE,
-                           CHAR_PROMPT_TEMPLATE, DEFAULT_CHECKPOINT)
+                           CHAR_PROMPT_TEMPLATE, DEFAULT_CHECKPOINT,
+                           negative_for_bg)
 from core import postprocess as pp
 from core import server
 from core.pipeline import write_meta, output_dir
@@ -31,18 +32,23 @@ STYLES = {
     },
     # Illustrious는 Danbooru 태그 학습 — 자연어("flat magenta background")는
     # 무시하고 회색 그라데이션을 그림. 부루 태그로 지시해야 함 (실측 검증)
+    # magenta는 부루 태그가 아니라 pink로 치환
     "애니 일러스트": {
         "checkpoint": "Illustrious-XL-v0.1.safetensors",
         "template": ("anime concept art, {subject}, solo, full body, "
                      "front view, standing, (simple background:1.2), "
-                     "(pink background:1.3)"),
+                     "({bg} background:1.3)"),
+        "bg_map": {"magenta": "pink"},
     },
-    "반실사 원화": {
+    # 캐릭터 선택창 등 배경째 쓰는 용도 — 배경 제거·크로마키 배경 없음.
+    # 부드러운 명암이라 크로마키가 캐릭터를 침식하기도 함 (실측)
+    "반실사 원화 (배경 유지)": {
         "checkpoint": "sd_xl_base_1.0.safetensors",
         "template": ("fantasy concept art, painterly style, {subject}, "
                      "single character, full body, front view, standing idle "
                      "pose, centered, detailed digital painting, "
-                     "(flat solid magenta background:1.4)"),
+                     "simple dark atmospheric background"),
+        "remove_bg": False,
     },
 }
 
@@ -67,25 +73,32 @@ def _upload(path: str) -> str:
 
 # ---------- 1단계: 참조 캐릭터 ----------
 
-def gen_reference(style: str, subject: str, seed: float,
+def gen_reference(style: str, subject: str, seed: float, bg: str,
                   progress=gr.Progress()):
     if not subject.strip():
         raise gr.Error("캐릭터 묘사를 입력하세요")
     cfg = STYLES[style]
-    prompt = cfg["template"].format(subject=subject)
+    bg_word = cfg.get("bg_map", {}).get(bg, bg)
+    prompt = cfg["template"].format(subject=subject, bg=bg_word)
     seed_i = None if seed < 0 else int(seed)
 
     progress(0.1, desc="생성 중 (서버 기동 포함 최대 수 분)")
-    wf = build_txt2img(prompt, checkpoint=cfg["checkpoint"], seed=seed_i)
+    negative = negative_for_bg(bg_word) if cfg.get("remove_bg", True) else None
+    wf = build_txt2img(prompt, checkpoint=cfg["checkpoint"], seed=seed_i,
+                       **({"negative": negative} if negative else {}))
     raw = _generate(wf)
-    progress(0.7, desc="배경 제거·캐릭터 추출")
-    nobg = pp.remove_background(raw)
-    cells = pp.detect_sprites(nobg)
-    if not cells:
-        raise gr.Error("캐릭터 검출 실패 — 다른 시드로 재시도하세요")
-    best = max(cells, key=lambda c: c.width * c.height)
 
     out = output_dir() / f"{_stem(subject)}_char_{int(time.time())}.png"
+    if cfg.get("remove_bg", True):
+        progress(0.7, desc="배경 제거·캐릭터 추출")
+        nobg = pp.remove_background_auto(raw)
+        cells = pp.detect_sprites(nobg)
+        if not cells:
+            raise gr.Error("캐릭터 검출 실패 — 옷 색이 배경 키 색과 겹치면 "
+                           "배경 키 색을 바꿔보세요 (마젠타↔그린)")
+        best = max(cells, key=lambda c: c.width * c.height)
+    else:
+        best = Image.open(io.BytesIO(raw)).convert("RGBA")  # 배경째 사용
     best.save(out)
     out.with_name(out.stem + "_raw.png").write_bytes(raw)  # 원본도 보존
     write_meta(out, wf, mode="single", style=style)
@@ -97,10 +110,10 @@ def gen_reference(style: str, subject: str, seed: float,
 
 def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
               pose_strength: float, size: int, colors: int,
-              seed: float, godot: bool, progress=gr.Progress()):
+              seed: float, godot: bool, bg: str, progress=gr.Progress()):
     if not subject.strip():
         raise gr.Error("캐릭터 묘사를 입력하세요")
-    prompt = SHEET_PROMPT_TEMPLATE.format(subject=subject)
+    prompt = SHEET_PROMPT_TEMPLATE.format(subject=subject, bg=bg)
     seed_i = None if seed < 0 else int(seed)
 
     kwargs = {}
@@ -114,14 +127,16 @@ def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
         kwargs["pose_strength"] = pose_strength
 
     progress(0.1, desc="생성 중 (서버 기동 포함 최대 수 분)")
-    wf = build_txt2img(prompt, seed=seed_i, **kwargs)
+    wf = build_txt2img(prompt, negative=negative_for_bg(bg),
+                       seed=seed_i, **kwargs)
     raw = _generate(wf)
     progress(0.6, desc="배경 제거")
-    nobg = pp.remove_background(raw)
+    nobg = pp.remove_background_auto(raw)
     progress(0.8, desc="스프라이트 검출")
     cells = pp.detect_sprites(nobg)
     if not cells:
-        raise gr.Error("스프라이트 검출 실패 — 시드를 바꾸거나 프롬프트를 조정하세요")
+        raise gr.Error("스프라이트 검출 실패 — 옷 색이 배경 키 색과 겹치면 "
+                       "배경 키 색을 바꾸고, 아니면 시드를 바꿔보세요")
 
     preview_sprites = pp.cells_to_sprites(cells, int(size))
     gallery = [(s.resize((s.width * 4, s.height * 4), Image.NEAREST), f"{i}")
@@ -185,6 +200,10 @@ with gr.Blocks(title="SpriteForge") as app:
                     info="외형 특징만 쓰세요 (색·장비·체형). 배경·구도·스타일은 "
                          "도구가 자동으로 붙입니다")
                 seed1 = gr.Number(value=-1, label="시드 (-1 = 랜덤)", precision=0)
+                bg1 = gr.Radio(["magenta", "green"], value="magenta",
+                               label="배경 키 색",
+                               info="옷이 마젠타·핑크·보라 계열이면 green으로 "
+                                    "— 옷 색과 겹치면 캐릭터가 지워집니다")
                 btn1 = gr.Button("참조 캐릭터 생성", variant="primary")
             with gr.Column():
                 ref_view = gr.Image(label="참조 캐릭터", type="pil")
@@ -218,6 +237,9 @@ with gr.Blocks(title="SpriteForge") as app:
                     colors_in = gr.Slider(8, 64, value=32, step=4,
                                           label="팔레트 색 수")
                 seed2 = gr.Number(value=-1, label="시드 (-1 = 랜덤)", precision=0)
+                bg2 = gr.Radio(["magenta", "green"], value="magenta",
+                               label="배경 키 색",
+                               info="옷이 마젠타·핑크·보라 계열이면 green으로")
                 godot_chk = gr.Checkbox(value=True, label="Godot .tres도 생성")
                 btn2 = gr.Button("시트 생성", variant="primary")
             with gr.Column(scale=2):
@@ -236,11 +258,11 @@ with gr.Blocks(title="SpriteForge") as app:
 
     cells_state = gr.State([])
 
-    btn1.click(gen_reference, [style, subj1, seed1],
+    btn1.click(gen_reference, [style, subj1, seed1, bg1],
                [ref_view, ref_path_box, ref_path_in, subj2])
     btn2.click(gen_sheet,
                [subj2, ref_path_in, pose_in, ref_w, pose_s,
-                size_in, colors_in, seed2, godot_chk],
+                size_in, colors_in, seed2, godot_chk, bg2],
                [raw_view, cell_gallery, cells_state, keep_in,
                 sheet_view, sheet_file, tres_file])
     btn_re.click(reassemble,

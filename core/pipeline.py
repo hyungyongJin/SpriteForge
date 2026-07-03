@@ -46,14 +46,17 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         host: str, single: bool = False, ref: str | None = None,
         ref_weight: float = 0.4, pose: str | None = None,
         pose_strength: float = 0.7, keep_alive: bool = False,
-        godot: bool = False) -> Path:
+        godot: bool = False, bg: str = "magenta") -> Path:
     from . import server
     server.ensure_up(host)
     client = ComfyClient(host)
 
     template = CHAR_PROMPT_TEMPLATE if single else SHEET_PROMPT_TEMPLATE
-    prompt = subject if raw_prompt else template.format(subject=subject)
+    prompt = subject if raw_prompt else template.format(subject=subject, bg=bg)
     kwargs = {"seed": seed}
+    if not raw_prompt:
+        from .workflow import negative_for_bg
+        kwargs["negative"] = negative_for_bg(bg)
     if checkpoint:
         kwargs["checkpoint"] = checkpoint
     if ref:
@@ -83,7 +86,7 @@ def run(subject: str, size: int, colors: int, grid: str | None,
     raw_path.write_bytes(raw)
     print(f"[2/4] generated → {raw_path}")
 
-    nobg = pp.remove_background(raw)
+    nobg = pp.remove_background_auto(raw)
     print("[3/4] background removed")
 
     if single:
@@ -142,11 +145,13 @@ def main():
                     help="생성 후 ComfyUI 서버를 내리지 않음 (연속 작업용)")
     ap.add_argument("--godot", action="store_true",
                     help="시트 옆에 Godot SpriteFrames .tres도 생성")
+    ap.add_argument("--bg", default="magenta", choices=["magenta", "green"],
+                    help="크로마키 배경 키 색 — 캐릭터 옷 색과 겹치지 않는 쪽 선택")
     a = ap.parse_args()
     run(a.subject, a.size, a.colors, a.grid,
         a.seed, a.checkpoint, a.raw_prompt, a.host,
         a.single, a.ref, a.ref_weight, a.pose, a.pose_strength,
-        a.keep_alive, a.godot)
+        a.keep_alive, a.godot, a.bg)
 
 
 if __name__ == "__main__":

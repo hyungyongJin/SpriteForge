@@ -42,6 +42,10 @@
 - Godot .tres 익스포트 완료 (2026-07-03): `core/godot_export.py` — ProjectD 이식+개선(프레임별 PNG 대신 시트 1장+AtlasTexture region). CLI `--godot`/단독 실행, batch `"godot": true`, GUI 체크박스. 행=애니메이션, 빈 셀 제외
 - GUI 실행 편의: `./spriteforge.sh` 런처 + inbrowser 자동 열림 (Gradio=브라우저 UI, WSL은 wslu 설치 시 자동)
 - 로드맵 MVP+이후 항목 전체 완료 — 남은 확장: 타일셋·아이콘 모드
+- 크로마키 충돌 2건 해결 (2026-07-03, 엘프 메이지 실사용 보고):
+  - **color bleed**: 배경색 프롬프트가 옷에도 번짐(마젠타 배경→마젠타 로브) → `negative_for_bg()`로 "{bg} clothing..." 동적 네거티브. 키 색 선택 가능(magenta/green, CLI --bg, GUI 라디오, batch "bg")
+  - **페인터리 침식**: tol_loose=120이 부드러운 명암을 타고 캐릭터 내부 제거(21%→6%) → `remove_background_auto()`: 결과 비정상(불투명<8%)이면 50으로 자동 폴백
+  - 반실사 원화는 "배경 유지" 스타일로 전환(캐릭터 선택창 용도, 사용자 결정) — 크로마키 미적용, atmospheric 배경
 
 ## 검증된 사전 지식 (ProjectD에서 이관, 2026-07-02 파일럿)
 - pixelArtDiffusionXL_spriteShaper txt2img 4방향 단일시트: 성공. 이미지 내 일관성 양호, 13s/배치(1024x512 x2, 4070 Ti)

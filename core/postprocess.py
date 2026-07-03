@@ -43,6 +43,25 @@ def remove_background(png_bytes: bytes, tol: int = 40,
     return Image.fromarray(out)
 
 
+def remove_background_auto(png_bytes: bytes, tol: int = 40) -> Image.Image:
+    """화풍에 따라 프린지 전파 강도를 자동 선택.
+
+    tol_loose=120은 픽셀아트(경계 선명)의 중간혼합 프린지까지 제거하지만,
+    페인터리처럼 명암이 부드러운 그림에서는 캐릭터 내부까지 파고들어
+    침식함 (실측: 불투명 21% → 6%). 제거 결과가 비정상적으로 적으면
+    침식으로 판단하고 약한 전파(50)로 재시도.
+    """
+    import numpy as np
+
+    hard = remove_background(png_bytes, tol, tol_loose=120)
+    frac = (np.asarray(hard.getchannel("A")) > 128).mean()
+    if frac >= 0.08:
+        return hard
+    soft = remove_background(png_bytes, tol, tol_loose=50)
+    soft_frac = (np.asarray(soft.getchannel("A")) > 128).mean()
+    return soft if soft_frac > frac * 1.5 else hard
+
+
 def remove_background_rembg(png_bytes: bytes) -> Image.Image:
     from rembg import remove  # 임포트가 느려서 지연 로드
     out = remove(png_bytes)

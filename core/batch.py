@@ -25,11 +25,11 @@ OUTPUT_DIR = pipeline.OUTPUT_DIR
 
 JOB_KEYS = {"subject", "size", "colors", "grid", "seed", "checkpoint",
             "raw_prompt", "single", "ref", "ref_weight", "pose",
-            "pose_strength", "godot"}
+            "pose_strength", "godot", "bg"}
 DEFAULTS = {"size": 32, "colors": 32, "grid": None, "seed": None,
             "checkpoint": None, "raw_prompt": False, "single": False,
             "ref": None, "ref_weight": 0.4, "pose": None,
-            "pose_strength": 0.7, "godot": False}
+            "pose_strength": 0.7, "godot": False, "bg": "magenta"}
 
 
 def load_jobs(path: Path) -> list[dict]:
@@ -66,7 +66,7 @@ def run_batch(jobs_path: str, host: str = "http://127.0.0.1:8188") -> list[dict]
                     params["raw_prompt"], host, params["single"],
                     params["ref"], params["ref_weight"], params["pose"],
                     params["pose_strength"], keep_alive=True,
-                    godot=params["godot"])
+                    godot=params["godot"], bg=params["bg"])
                 results.append({"job": job, "ok": True, "output": str(out)})
             except Exception as e:  # 개별 실패는 기록하고 계속
                 print(f"    실패: {e}")
