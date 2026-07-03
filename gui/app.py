@@ -89,7 +89,8 @@ def gen_reference(style: str, subject: str, seed: float,
     best.save(out)
     out.with_name(out.stem + "_raw.png").write_bytes(raw)  # 원본도 보존
     write_meta(out, wf, mode="single", style=style)
-    return best, str(out), gr.update(value=str(out))
+    # 참조 경로·캐릭터 묘사를 2단계 탭에 자동 전달
+    return best, str(out), gr.update(value=str(out)), gr.update(value=subject)
 
 
 # ---------- 2단계: 스프라이트 시트 ----------
@@ -178,8 +179,11 @@ with gr.Blocks(title="SpriteForge") as app:
             with gr.Column():
                 style = gr.Radio(list(STYLES), value=list(STYLES)[0],
                                  label="스타일")
-                subj1 = gr.Textbox(label="캐릭터 묘사 (영어)",
-                                   placeholder="green slime monster wearing a red wizard hat")
+                subj1 = gr.Textbox(
+                    label="캐릭터 묘사 (영어)",
+                    placeholder="green slime monster wearing a red wizard hat",
+                    info="외형 특징만 쓰세요 (색·장비·체형). 배경·구도·스타일은 "
+                         "도구가 자동으로 붙입니다")
                 seed1 = gr.Number(value=-1, label="시드 (-1 = 랜덤)", precision=0)
                 btn1 = gr.Button("참조 캐릭터 생성", variant="primary")
             with gr.Column():
@@ -189,16 +193,25 @@ with gr.Blocks(title="SpriteForge") as app:
     with gr.Tab("2단계: 스프라이트 시트"):
         with gr.Row():
             with gr.Column(scale=1):
-                subj2 = gr.Textbox(label="캐릭터 묘사 (영어)")
+                subj2 = gr.Textbox(
+                    label="캐릭터 묘사 (영어) — 1단계에서 자동 입력됨",
+                    info="1단계와 같은 묘사를 유지하세요. 참조 이미지(외형)와 "
+                         "프롬프트가 같은 방향이어야 정체성이 유지됩니다. "
+                         "색·핵심 특징 위주로 짧게, 스타일 단어(anime 등)는 넣지 마세요")
                 ref_path_in = gr.Textbox(
                     label="참조 이미지 경로 (1단계에서 자동 입력, 비우면 미사용)")
-                pose_in = gr.Image(label="포즈 스케치 (선택)", type="numpy",
+                pose_in = gr.Image(label="포즈 스케치 (선택) — 흰 배경에 검은 선. "
+                                         "스케치 비율이 실루엣을 지배하므로 캐릭터 체형대로 그릴 것",
+                                   type="numpy",
                                    sources=["upload", "clipboard"])
                 with gr.Row():
                     ref_w = gr.Slider(0.0, 1.0, value=0.4, step=0.05,
-                                      label="참조 강도")
+                                      label="참조 강도",
+                                      info="0.4 권장. 높이면 정체성↑ 대신 "
+                                           "0.6+는 시트가 한 캐릭터로 뭉개짐")
                     pose_s = gr.Slider(0.0, 1.5, value=0.7, step=0.05,
-                                       label="포즈 강도")
+                                       label="포즈 강도",
+                                       info="스케치 준수 정도")
                 with gr.Row():
                     size_in = gr.Dropdown([32, 48, 64, 96, 128], value=32,
                                           label="스프라이트 크기(px)")
@@ -224,7 +237,7 @@ with gr.Blocks(title="SpriteForge") as app:
     cells_state = gr.State([])
 
     btn1.click(gen_reference, [style, subj1, seed1],
-               [ref_view, ref_path_box, ref_path_in])
+               [ref_view, ref_path_box, ref_path_in, subj2])
     btn2.click(gen_sheet,
                [subj2, ref_path_in, pose_in, ref_w, pose_s,
                 size_in, colors_in, seed2, godot_chk],
