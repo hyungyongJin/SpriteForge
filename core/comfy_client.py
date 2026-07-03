@@ -23,6 +23,21 @@ class ComfyClient:
         except (urllib.error.URLError, OSError):
             return False
 
+    def upload_image(self, png_bytes: bytes, name: str) -> str:
+        """참조 이미지를 ComfyUI input 폴더로 업로드 → 저장된 파일명 반환."""
+        boundary = "----spriteforge"
+        body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="image"; filename="{name}"\r\n'
+            f"Content-Type: image/png\r\n\r\n"
+        ).encode() + png_bytes + f"\r\n--{boundary}--\r\n".encode()
+        req = urllib.request.Request(
+            self.host + "/upload/image", data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read())["name"]
+
     def queue(self, workflow: dict) -> str:
         """워크플로 큐잉 → prompt_id 반환."""
         data = json.dumps({"prompt": workflow}).encode()

@@ -20,7 +20,10 @@
 - 스프라이트 자동 검출: 알파 연결성분 + 팽창(merge_dist=0.006) 병합 → 행 우선 정렬. 7/7 검출 성공. 균등 분할은 `--grid 2x2` 폴백
 - 알려진 한계: 원본에서 서로 맞닿게 그려진 캐릭터는 1개로 병합됨 (분리 불가, 빈도 낮음)
 - ComfyUI 캐시 함정: 동일 seed 재실행 시 outputs 빔 → filename_prefix 타임스탬프로 무효화 처리함
-- 다음: MVP ③ — IPAdapter 참조 이미지 슬롯
+- MVP ③ 완료 (2026-07-03): 2단계 워크플로 검증 — `--single`(정면 idle 참조 생성) → `--ref <경로>`(IPAdapter 정체성 주입 시트)
+  - **ref_weight 기본 0.4 (linear)**: 0.7은 참조의 단일 캐릭터 구도가 시트 구도를 덮어씀(1덩어리). 0.4에서 6포즈 전부 정체성 유지 확인(슬라임+마법사모자). start_at 0.25나 style transfer는 포즈 수는 늘지만 정체성 일관성 저하
+  - IPAdapterAdvanced + ip-adapter_sdxl.bin + ViT-bigG 조합 동작 확인
+- 다음: MVP ④ — scribble 포즈 스케치 슬롯
 
 ## 검증된 사전 지식 (ProjectD에서 이관, 2026-07-02 파일럿)
 - pixelArtDiffusionXL_spriteShaper txt2img 4방향 단일시트: 성공. 이미지 내 일관성 양호, 13s/배치(1024x512 x2, 4070 Ti)
@@ -39,7 +42,7 @@ outputs/ # 생성 결과 (gitignore)
 ### MVP
 - [x] ① 프롬프트 → 시트 PNG 관통 (ComfyUI API 큐잉 + rembg + 단순 그리드 분할 + 다운스케일·양자화) — 2026-07-03
 - [x] ② 그리드 자동 정렬 고도화 (크로마키 배경 제거 + 연결성분 검출 → 중심 정렬 → 균일 셀) — 2026-07-03
-- [ ] ③ IPAdapter 참조 이미지 슬롯
+- [x] ③ IPAdapter 참조 이미지 슬롯 (--single → --ref 2단계 워크플로) — 2026-07-03
 - [ ] ④ scribble 포즈 스케치 슬롯
 ### 이후
 - [ ] Gradio GUI (코어 안정화 후)

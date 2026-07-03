@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image
 
 from .comfy_client import ComfyClient
-from .workflow import build_txt2img, SHEET_PROMPT_TEMPLATE
+from .workflow import build_txt2img, SHEET_PROMPT_TEMPLATE, CHAR_PROMPT_TEMPLATE
 from . import postprocess as pp
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
@@ -20,15 +20,21 @@ OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 
 def run(subject: str, size: int, colors: int, grid: str | None,
         seed: int | None, checkpoint: str | None, raw_prompt: bool,
-        host: str) -> Path:
+        host: str, single: bool = False, ref: str | None = None,
+        ref_weight: float = 0.4) -> Path:
     client = ComfyClient(host)
     if not client.is_alive():
         sys.exit(f"ComfyUI not reachable at {host} — 서버를 먼저 실행하세요")
 
-    prompt = subject if raw_prompt else SHEET_PROMPT_TEMPLATE.format(subject=subject)
+    template = CHAR_PROMPT_TEMPLATE if single else SHEET_PROMPT_TEMPLATE
+    prompt = subject if raw_prompt else template.format(subject=subject)
     kwargs = {"seed": seed}
     if checkpoint:
         kwargs["checkpoint"] = checkpoint
+    if ref:
+        ref_bytes = Path(ref).read_bytes()
+        kwargs["ref_image"] = client.upload_image(ref_bytes, Path(ref).name)
+        kwargs["ref_weight"] = ref_weight
     wf = build_txt2img(prompt, **kwargs)
 
     print(f"[1/4] queueing: {prompt[:80]}...")
@@ -45,6 +51,15 @@ def run(subject: str, size: int, colors: int, grid: str | None,
 
     nobg = pp.remove_background(raw)
     print("[3/4] background removed")
+
+    if single:
+        # 1단계: 참조용 캐릭터 원본 — 가장 큰 스프라이트 하나를 풀해상도로 저장
+        cells = pp.detect_sprites(nobg)
+        best = max(cells, key=lambda c: c.width * c.height)
+        out_path = OUTPUT_DIR / f"{stem}_char.png"
+        best.save(out_path)
+        print(f"[4/4] character {best.width}x{best.height} → {out_path}")
+        return out_path
 
     if grid:  # 폴백: 균등 분할 (예: --grid 2x2)
         rows, cols = map(int, grid.lower().split("x"))
@@ -74,9 +89,15 @@ def main():
     ap.add_argument("--raw-prompt", action="store_true",
                     help="시트 프롬프트 틀 없이 subject를 그대로 사용")
     ap.add_argument("--host", default="http://127.0.0.1:8188")
+    ap.add_argument("--single", action="store_true",
+                    help="1단계: 정면 idle 단일 캐릭터 생성 (참조용 원본)")
+    ap.add_argument("--ref", default=None,
+                    help="2단계: 참조 이미지 경로 → IPAdapter로 정체성 주입")
+    ap.add_argument("--ref-weight", type=float, default=0.4)
     a = ap.parse_args()
     run(a.subject, a.size, a.colors, a.grid,
-        a.seed, a.checkpoint, a.raw_prompt, a.host)
+        a.seed, a.checkpoint, a.raw_prompt, a.host,
+        a.single, a.ref, a.ref_weight)
 
 
 if __name__ == "__main__":
