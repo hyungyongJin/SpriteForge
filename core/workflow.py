@@ -21,7 +21,9 @@ CONTROLNET_MODEL = "diffusion_pytorch_model_promax.safetensors"
 
 DEFAULT_NEGATIVE = (
     "blurry, realistic, photo, 3d render, text, watermark, signature, "
-    "cropped, cut off, multiple characters overlapping, inconsistent design"
+    "cropped, cut off, multiple characters overlapping, inconsistent design, "
+    # 설정화풍 참조 사용 시 의상 파츠 단품이 시트에 섞이는 것 방지
+    "clothing parts, item chart, equipment breakdown, accessories sheet"
 )
 
 

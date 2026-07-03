@@ -5,6 +5,8 @@
     python -m core.pipeline "slime monster" --size 64 --colors 16 --seed 42
 """
 import argparse
+import json
+import time
 from pathlib import Path
 
 from .comfy_client import ComfyClient
@@ -12,6 +14,24 @@ from .workflow import build_txt2img, SHEET_PROMPT_TEMPLATE, CHAR_PROMPT_TEMPLATE
 from . import postprocess as pp
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
+
+
+def write_meta(out_path: Path, workflow: dict, **params) -> None:
+    """재현용 메타데이터를 출력 PNG 옆 JSON으로 저장 (시드·프롬프트·파라미터)."""
+    ks = workflow["5"]["inputs"]
+    meta = {
+        "prompt": workflow["2"]["inputs"]["text"],
+        "negative": workflow["3"]["inputs"]["text"],
+        "checkpoint": workflow["1"]["inputs"]["ckpt_name"],
+        "seed": ks["seed"],
+        "steps": ks["steps"],
+        "cfg": ks["cfg"],
+        "sampler": f'{ks["sampler_name"]}/{ks["scheduler"]}',
+        "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+        **params,
+    }
+    out_path.with_suffix(".json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=1))
 
 
 def run(subject: str, size: int, colors: int, grid: str | None,
@@ -38,7 +58,7 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         kwargs["pose_strength"] = pose_strength
     wf = build_txt2img(prompt, **kwargs)
 
-    print(f"[1/4] queueing: {prompt[:80]}...")
+    print(f"[1/4] queueing (seed {wf['5']['inputs']['seed']}): {prompt[:80]}...")
     try:
         pid = client.queue(wf)
         entry = client.wait(pid)
@@ -64,6 +84,7 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         best = max(cells, key=lambda c: c.width * c.height)
         out_path = OUTPUT_DIR / f"{stem}_char.png"
         best.save(out_path)
+        write_meta(out_path, wf, mode="single")
         print(f"[4/4] character {best.width}x{best.height} → {out_path}")
         return out_path
 
@@ -73,11 +94,14 @@ def run(subject: str, size: int, colors: int, grid: str | None,
     else:
         cells = pp.detect_sprites(nobg)
         cols = min(4, len(cells)) or 1
-    sprites = [pp.cell_to_sprite(c, size) for c in cells]
+    sprites = pp.cells_to_sprites(cells, size)
     sheet = pp.quantize_rgba(pp.assemble_sheet(sprites, cols), colors)
 
     out_path = OUTPUT_DIR / f"{stem}_{size}px.png"
     sheet.save(out_path)
+    write_meta(out_path, wf, mode="sheet", size=size, colors=colors,
+               sprites=len(sprites), ref=ref, ref_weight=ref_weight if ref else None,
+               pose=pose, pose_strength=pose_strength if pose else None)
     print(f"[4/4] sheet {sheet.width}x{sheet.height} ({len(sprites)} sprites, "
           f"{size}px, {colors} colors) → {out_path}")
     return out_path

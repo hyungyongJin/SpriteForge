@@ -19,6 +19,7 @@ from core.workflow import (build_txt2img, SHEET_PROMPT_TEMPLATE,
                            CHAR_PROMPT_TEMPLATE, DEFAULT_CHECKPOINT)
 from core import postprocess as pp
 from core import server
+from core.pipeline import write_meta
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 HOST = "http://127.0.0.1:8188"
@@ -66,8 +67,8 @@ def gen_reference(style: str, subject: str, seed: float,
     seed_i = None if seed < 0 else int(seed)
 
     progress(0.1, desc="생성 중 (서버 기동 포함 최대 수 분)")
-    raw = _generate(build_txt2img(prompt, checkpoint=cfg["checkpoint"],
-                                  seed=seed_i))
+    wf = build_txt2img(prompt, checkpoint=cfg["checkpoint"], seed=seed_i)
+    raw = _generate(wf)
     progress(0.7, desc="배경 제거·캐릭터 추출")
     nobg = pp.remove_background(raw)
     cells = pp.detect_sprites(nobg)
@@ -78,6 +79,7 @@ def gen_reference(style: str, subject: str, seed: float,
     OUTPUT_DIR.mkdir(exist_ok=True)
     out = OUTPUT_DIR / f"{_stem(subject)}_char_{int(time.time())}.png"
     best.save(out)
+    write_meta(out, wf, mode="single", style=style)
     return best, str(out), gr.update(value=str(out))
 
 
@@ -103,7 +105,8 @@ def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
         kwargs["pose_strength"] = pose_strength
 
     progress(0.1, desc="생성 중 (서버 기동 포함 최대 수 분)")
-    raw = _generate(build_txt2img(prompt, seed=seed_i, **kwargs))
+    wf = build_txt2img(prompt, seed=seed_i, **kwargs)
+    raw = _generate(wf)
     progress(0.6, desc="배경 제거")
     nobg = pp.remove_background(raw)
     progress(0.8, desc="스프라이트 검출")
@@ -111,35 +114,43 @@ def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
     if not cells:
         raise gr.Error("스프라이트 검출 실패 — 시드를 바꾸거나 프롬프트를 조정하세요")
 
-    sprites = [pp.cell_to_sprite(c, int(size)) for c in cells]
+    preview_sprites = pp.cells_to_sprites(cells, int(size))
     gallery = [(s.resize((s.width * 4, s.height * 4), Image.NEAREST), f"{i}")
-               for i, s in enumerate(sprites)]
-    keep = [str(i) for i in range(len(sprites))]
+               for i, s in enumerate(preview_sprites)]
+    keep = [str(i) for i in range(len(cells))]
     raw_img = Image.open(io.BytesIO(raw))
     # 시트는 선별 후 조립 — 우선 전체로 초기 시트 생성
-    sheet_img, sheet_path = assemble(sprites, keep, subject, int(colors))
-    return (raw_img, gallery, sprites,
+    sheet_img, sheet_path = assemble(cells, keep, subject, int(size), int(colors))
+    write_meta(Path(sheet_path), wf, mode="sheet", size=int(size),
+               colors=int(colors), sprites=len(cells),
+               ref=ref_path or None, ref_weight=ref_weight if ref_path else None,
+               pose_strength=pose_strength if pose_img is not None else None)
+    return (raw_img, gallery, cells,
             gr.update(choices=keep, value=keep),
             sheet_img, sheet_path)
 
 
-def assemble(sprites: list, keep: list[str], subject: str, colors: int):
-    chosen = [sprites[int(i)] for i in keep] if keep else sprites
+def assemble(cells: list, keep: list[str], subject: str, size: int, colors: int):
+    """선택된 셀만으로 배율을 다시 계산해 시트 조립 — 대형 오검출 셀을
+    제외하면 나머지가 규격을 온전히 활용하도록."""
+    chosen = [cells[int(i)] for i in keep] if keep else cells
     if not chosen:
         raise gr.Error("최소 1개 셀을 선택하세요")
-    cols = min(4, len(chosen))
-    sheet = pp.quantize_rgba(pp.assemble_sheet(chosen, cols), int(colors))
+    sprites = pp.cells_to_sprites(chosen, size)
+    cols = min(4, len(sprites))
+    sheet = pp.quantize_rgba(pp.assemble_sheet(sprites, cols), int(colors))
     OUTPUT_DIR.mkdir(exist_ok=True)
-    out = OUTPUT_DIR / f"{_stem(subject)}_{chosen[0].width}px_{int(time.time())}.png"
+    out = OUTPUT_DIR / f"{_stem(subject)}_{size}px_{int(time.time())}.png"
     sheet.save(out)
     preview = sheet.resize((sheet.width * 4, sheet.height * 4), Image.NEAREST)
     return preview, str(out)
 
 
-def reassemble(sprites: list, keep: list[str], subject: str, colors: float):
-    if not sprites:
+def reassemble(cells: list, keep: list[str], subject: str, size: float,
+               colors: float):
+    if not cells:
         raise gr.Error("먼저 시트를 생성하세요")
-    return assemble(sprites, keep, subject, int(colors))
+    return assemble(cells, keep, subject, int(size), int(colors))
 
 
 def stop_server():
@@ -198,16 +209,16 @@ with gr.Blocks(title="SpriteForge") as app:
         btn_stop = gr.Button("ComfyUI 서버 종료 (VRAM 반환)")
         server_msg = gr.Textbox(show_label=False, interactive=False, scale=2)
 
-    sprites_state = gr.State([])
+    cells_state = gr.State([])
 
     btn1.click(gen_reference, [style, subj1, seed1],
                [ref_view, ref_path_box, ref_path_in])
     btn2.click(gen_sheet,
                [subj2, ref_path_in, pose_in, ref_w, pose_s,
                 size_in, colors_in, seed2],
-               [raw_view, cell_gallery, sprites_state, keep_in,
+               [raw_view, cell_gallery, cells_state, keep_in,
                 sheet_view, sheet_file])
-    btn_re.click(reassemble, [sprites_state, keep_in, subj2, colors_in],
+    btn_re.click(reassemble, [cells_state, keep_in, subj2, size_in, colors_in],
                  [sheet_view, sheet_file])
     btn_stop.click(stop_server, [], [server_msg])
 
