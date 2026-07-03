@@ -10,8 +10,13 @@ ComfyUI 서버는 생성할 때만 자동 기동되고 끝나면 자동 종료�
 ## GUI
 
 ```bash
-python3 -m gui.app        # http://127.0.0.1:7860
+./spriteforge.sh          # 또는 python3 -m gui.app
 ```
+
+실행하면 로컬 웹서버(http://127.0.0.1:7860)가 뜨고 기본 브라우저 창이
+자동으로 열린다 (Gradio는 웹 UI — 별도 창이 아니라 브라우저 탭).
+자동으로 안 열리면 주소를 직접 열면 된다. WSL에서 Windows 브라우저
+자동 실행을 원하면 `sudo apt install wslu` (wslview) 설치.
 
 1. **1단계 탭**: 스타일(도트/일러스트) 선택 → 캐릭터 묘사 입력 → 참조 캐릭터 생성
 2. **2단계 탭**: 참조 경로가 자동 입력됨 → (선택) 포즈 스케치 업로드 → 시트 생성
@@ -35,6 +40,19 @@ python3 -m core.pipeline "chibi knight" --pose sketch.png --ref ref.png
 주요 옵션: `--size 32|48|64…` `--colors 32` `--seed N` `--ref-weight 0.4`
 `--pose-strength 0.7` `--grid 2x2`(자동 검출 대신 균등 분할) `--keep-alive`(서버 유지)
 `--checkpoint <파일명>` `--raw-prompt`(프롬프트 틀 미적용)
+
+## Godot 익스포트
+
+```bash
+python3 -m core.pipeline "chibi knight" --godot          # 시트와 함께 .tres 생성
+python3 -m core.godot_export outputs/fox_32px.png \
+    --anims idle_front,idle_back,idle_right,idle_left --fps 6
+```
+
+시트 1장 + AtlasTexture 참조 구조의 SpriteFrames(.tres)가 PNG 옆에 생성된다.
+PNG와 .tres를 Godot 프로젝트의 `assets/sprites/`(변경: `--res-dir`)에 복사하면
+AnimatedSprite2D에서 바로 사용 가능. 행 하나가 애니메이션 하나(빈 셀 자동 제외),
+이름 미지정 시 row_0, row_1…. GUI에서는 "Godot .tres도 생성" 체크박스.
 
 ## 일괄 생성
 

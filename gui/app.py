@@ -20,6 +20,7 @@ from core.workflow import (build_txt2img, SHEET_PROMPT_TEMPLATE,
 from core import postprocess as pp
 from core import server
 from core.pipeline import write_meta
+from core.godot_export import export_tres
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 HOST = "http://127.0.0.1:8188"
@@ -87,7 +88,7 @@ def gen_reference(style: str, subject: str, seed: float,
 
 def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
               pose_strength: float, size: int, colors: int,
-              seed: float, progress=gr.Progress()):
+              seed: float, godot: bool, progress=gr.Progress()):
     if not subject.strip():
         raise gr.Error("캐릭터 묘사를 입력하세요")
     prompt = SHEET_PROMPT_TEMPLATE.format(subject=subject)
@@ -120,17 +121,19 @@ def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
     keep = [str(i) for i in range(len(cells))]
     raw_img = Image.open(io.BytesIO(raw))
     # 시트는 선별 후 조립 — 우선 전체로 초기 시트 생성
-    sheet_img, sheet_path = assemble(cells, keep, subject, int(size), int(colors))
+    sheet_img, sheet_path, tres_path = assemble(
+        cells, keep, subject, int(size), int(colors), godot)
     write_meta(Path(sheet_path), wf, mode="sheet", size=int(size),
                colors=int(colors), sprites=len(cells),
                ref=ref_path or None, ref_weight=ref_weight if ref_path else None,
                pose_strength=pose_strength if pose_img is not None else None)
     return (raw_img, gallery, cells,
             gr.update(choices=keep, value=keep),
-            sheet_img, sheet_path)
+            sheet_img, sheet_path, tres_path)
 
 
-def assemble(cells: list, keep: list[str], subject: str, size: int, colors: int):
+def assemble(cells: list, keep: list[str], subject: str, size: int,
+             colors: int, godot: bool = False):
     """선택된 셀만으로 배율을 다시 계산해 시트 조립 — 대형 오검출 셀을
     제외하면 나머지가 규격을 온전히 활용하도록."""
     chosen = [cells[int(i)] for i in keep] if keep else cells
@@ -142,15 +145,16 @@ def assemble(cells: list, keep: list[str], subject: str, size: int, colors: int)
     OUTPUT_DIR.mkdir(exist_ok=True)
     out = OUTPUT_DIR / f"{_stem(subject)}_{size}px_{int(time.time())}.png"
     sheet.save(out)
+    tres = str(export_tres(out, size)) if godot else None
     preview = sheet.resize((sheet.width * 4, sheet.height * 4), Image.NEAREST)
-    return preview, str(out)
+    return preview, str(out), tres
 
 
 def reassemble(cells: list, keep: list[str], subject: str, size: float,
-               colors: float):
+               colors: float, godot: bool):
     if not cells:
         raise gr.Error("먼저 시트를 생성하세요")
-    return assemble(cells, keep, subject, int(size), int(colors))
+    return assemble(cells, keep, subject, int(size), int(colors), godot)
 
 
 def stop_server():
@@ -195,6 +199,7 @@ with gr.Blocks(title="SpriteForge") as app:
                     colors_in = gr.Slider(8, 64, value=32, step=4,
                                           label="팔레트 색 수")
                 seed2 = gr.Number(value=-1, label="시드 (-1 = 랜덤)", precision=0)
+                godot_chk = gr.Checkbox(value=True, label="Godot .tres도 생성")
                 btn2 = gr.Button("시트 생성", variant="primary")
             with gr.Column(scale=2):
                 raw_view = gr.Image(label="생성 원본 (1024px)", type="pil")
@@ -204,6 +209,7 @@ with gr.Blocks(title="SpriteForge") as app:
                 btn_re = gr.Button("선택 셀로 시트 재조립")
                 sheet_view = gr.Image(label="최종 시트 (×4 미리보기)", type="pil")
                 sheet_file = gr.File(label="시트 PNG 다운로드")
+                tres_file = gr.File(label="Godot .tres 다운로드")
 
     with gr.Row():
         btn_stop = gr.Button("ComfyUI 서버 종료 (VRAM 반환)")
@@ -215,14 +221,16 @@ with gr.Blocks(title="SpriteForge") as app:
                [ref_view, ref_path_box, ref_path_in])
     btn2.click(gen_sheet,
                [subj2, ref_path_in, pose_in, ref_w, pose_s,
-                size_in, colors_in, seed2],
+                size_in, colors_in, seed2, godot_chk],
                [raw_view, cell_gallery, cells_state, keep_in,
-                sheet_view, sheet_file])
-    btn_re.click(reassemble, [cells_state, keep_in, subj2, size_in, colors_in],
-                 [sheet_view, sheet_file])
+                sheet_view, sheet_file, tres_file])
+    btn_re.click(reassemble,
+                 [cells_state, keep_in, subj2, size_in, colors_in, godot_chk],
+                 [sheet_view, sheet_file, tres_file])
     btn_stop.click(stop_server, [], [server_msg])
 
 atexit.register(server.shutdown)  # GUI 종료 시 서버도 내림
 
 if __name__ == "__main__":
-    app.launch(server_name="127.0.0.1", server_port=7860, inbrowser=False)
+    # inbrowser: 실행하면 기본 브라우저 창이 자동으로 열림
+    app.launch(server_name="127.0.0.1", server_port=7860, inbrowser=True)

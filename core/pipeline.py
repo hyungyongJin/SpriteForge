@@ -38,7 +38,8 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         seed: int | None, checkpoint: str | None, raw_prompt: bool,
         host: str, single: bool = False, ref: str | None = None,
         ref_weight: float = 0.4, pose: str | None = None,
-        pose_strength: float = 0.7, keep_alive: bool = False) -> Path:
+        pose_strength: float = 0.7, keep_alive: bool = False,
+        godot: bool = False) -> Path:
     from . import server
     server.ensure_up(host)
     client = ComfyClient(host)
@@ -104,6 +105,9 @@ def run(subject: str, size: int, colors: int, grid: str | None,
                pose=pose, pose_strength=pose_strength if pose else None)
     print(f"[4/4] sheet {sheet.width}x{sheet.height} ({len(sprites)} sprites, "
           f"{size}px, {colors} colors) → {out_path}")
+    if godot:
+        from .godot_export import export_tres
+        export_tres(out_path, size)
     return out_path
 
 
@@ -129,11 +133,13 @@ def main():
     ap.add_argument("--pose-strength", type=float, default=0.7)
     ap.add_argument("--keep-alive", action="store_true",
                     help="생성 후 ComfyUI 서버를 내리지 않음 (연속 작업용)")
+    ap.add_argument("--godot", action="store_true",
+                    help="시트 옆에 Godot SpriteFrames .tres도 생성")
     a = ap.parse_args()
     run(a.subject, a.size, a.colors, a.grid,
         a.seed, a.checkpoint, a.raw_prompt, a.host,
         a.single, a.ref, a.ref_weight, a.pose, a.pose_strength,
-        a.keep_alive)
+        a.keep_alive, a.godot)
 
 
 if __name__ == "__main__":

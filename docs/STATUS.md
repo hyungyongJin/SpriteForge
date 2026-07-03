@@ -39,7 +39,9 @@
 - 남은 품질 항목: 맞닿은 캐릭터 분리(워터셰드 등 — 빈도 낮아 보류), 샘플러 세팅 비교, despill(현 방식 시각 검증상 불필요)
 - 일괄 큐잉 완료 (2026-07-03): `python3 -m core.batch jobs.txt|json` — 서버 1회 기동 연속 처리, 개별 실패 격리, batch_*.json 매니페스트. 참조 체이닝(1번 작업 출력 → 2번 ref) 실측 검증
 - README.md 작성 (Claude 없이 단독 사용 가이드)
-- 다음: Godot .tres 익스포트 (ProjectD tools/sprite_pipeline.py 이식)
+- Godot .tres 익스포트 완료 (2026-07-03): `core/godot_export.py` — ProjectD 이식+개선(프레임별 PNG 대신 시트 1장+AtlasTexture region). CLI `--godot`/단독 실행, batch `"godot": true`, GUI 체크박스. 행=애니메이션, 빈 셀 제외
+- GUI 실행 편의: `./spriteforge.sh` 런처 + inbrowser 자동 열림 (Gradio=브라우저 UI, WSL은 wslu 설치 시 자동)
+- 로드맵 MVP+이후 항목 전체 완료 — 남은 확장: 타일셋·아이콘 모드
 
 ## 검증된 사전 지식 (ProjectD에서 이관, 2026-07-02 파일럿)
 - pixelArtDiffusionXL_spriteShaper txt2img 4방향 단일시트: 성공. 이미지 내 일관성 양호, 13s/배치(1024x512 x2, 4070 Ti)
@@ -61,7 +63,7 @@ outputs/ # 생성 결과 (gitignore)
 - [x] ③ IPAdapter 참조 이미지 슬롯 (--single → --ref 2단계 워크플로) — 2026-07-03
 - [x] ④ scribble 포즈 스케치 슬롯 (--pose, ProMax union ControlNet) — 2026-07-03
 ### 이후
-- [ ] Gradio GUI (코어 안정화 후)
-- [ ] 일괄 큐잉 (프롬프트 목록 → 배치 생성)
-- [ ] Godot .tres 익스포트 (sprite_pipeline.py 이식)
+- [x] Gradio GUI (코어 안정화 후) — 2026-07-03
+- [x] 일괄 큐잉 (프롬프트 목록 → 배치 생성) — 2026-07-03
+- [x] Godot .tres 익스포트 (sprite_pipeline.py 이식) — 2026-07-03
 - [ ] 타일셋·아이콘 모드 (확장)
