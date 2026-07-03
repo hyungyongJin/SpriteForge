@@ -37,7 +37,9 @@
   - 출력 PNG 옆 재현용 메타 JSON(시드·프롬프트·전체 파라미터), CLI에 시드 출력
   - 네거티브에 의상 파츠 단품 방지 문구, 소품 조각은 최근접 스프라이트에 귀속, 행 정렬 중앙값 기준
 - 남은 품질 항목: 맞닿은 캐릭터 분리(워터셰드 등 — 빈도 낮아 보류), 샘플러 세팅 비교, despill(현 방식 시각 검증상 불필요)
-- 다음: 일괄 큐잉(프롬프트 목록) 또는 Godot .tres 익스포트
+- 일괄 큐잉 완료 (2026-07-03): `python3 -m core.batch jobs.txt|json` — 서버 1회 기동 연속 처리, 개별 실패 격리, batch_*.json 매니페스트. 참조 체이닝(1번 작업 출력 → 2번 ref) 실측 검증
+- README.md 작성 (Claude 없이 단독 사용 가이드)
+- 다음: Godot .tres 익스포트 (ProjectD tools/sprite_pipeline.py 이식)
 
 ## 검증된 사전 지식 (ProjectD에서 이관, 2026-07-02 파일럿)
 - pixelArtDiffusionXL_spriteShaper txt2img 4방향 단일시트: 성공. 이미지 내 일관성 양호, 13s/배치(1024x512 x2, 4070 Ti)
