@@ -48,6 +48,10 @@ class ComfyClient:
                     raise RuntimeError(f"generation error: {json.dumps(status)[:500]}")
                 if entry.get("outputs"):
                     return entry
+                if status.get("completed"):
+                    raise RuntimeError(
+                        "completed but no outputs (전체 노드 캐시 히트?) — "
+                        "workflow의 filename_prefix 캐시 무효화 확인")
             time.sleep(poll)
         raise TimeoutError(f"prompt {prompt_id} not finished in {timeout}s")
 

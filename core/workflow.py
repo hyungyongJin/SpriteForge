@@ -1,12 +1,13 @@
 """SDXL txt2img 워크플로 JSON 빌더."""
 import random
+import time
 
 DEFAULT_CHECKPOINT = "pixelArtDiffusionXL_spriteShaper.safetensors"
 
 SHEET_PROMPT_TEMPLATE = (
     "pixel art sprite sheet, {subject}, "
     "4 views of the same character in a 2x2 grid: front view, back view, left side view, right side view, "
-    "full body, centered in each cell, plain white background, consistent character design"
+    "full body, centered in each cell, flat magenta background, consistent character design"
 )
 
 DEFAULT_NEGATIVE = (
@@ -45,5 +46,8 @@ def build_txt2img(
         "6": {"class_type": "VAEDecode",
               "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
         "7": {"class_type": "SaveImage",
-              "inputs": {"filename_prefix": "spriteforge", "images": ["6", 0]}},
+              # 타임스탬프로 SaveImage 캐시를 무효화 — 동일 seed 재실행 시
+              # outputs가 비는 문제 방지
+              "inputs": {"filename_prefix": f"spriteforge_{int(time.time())}",
+                         "images": ["6", 0]}},
     }
