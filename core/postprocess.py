@@ -4,9 +4,13 @@ import io
 from PIL import Image
 
 
-def remove_background(png_bytes: bytes, tol: int = 40) -> Image.Image:
+def remove_background(png_bytes: bytes, tol: int = 40,
+                      tol_loose: int = 120) -> Image.Image:
     """크로마키 배경 제거: 테두리 최빈색 추정 → 허용오차 마스크 →
     가장자리 연결 성분만 제거 (캐릭터 내부의 비슷한 색은 보호).
+
+    tol_loose: 배경에 인접·연결된 안티앨리어싱 혼합 픽셀(프린지)까지
+    전파 제거하는 느슨한 임계값. 캐릭터 내부는 배경과 연결되지 않아 안전.
 
     rembg는 단색(마젠타) 배경 시트에서 전체를 배경으로 오판해 배제함 (2026-07-03 실측).
     """
@@ -29,6 +33,10 @@ def remove_background(png_bytes: bytes, tol: int = 40) -> Image.Image:
     edge_labels = np.unique(np.concatenate([
         labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
     bg_mask = np.isin(labels, edge_labels[edge_labels != 0])
+
+    # 프린지 제거: 배경 영역에서 시작해 느슨한 오차 안에서 연결된 픽셀로 전파
+    loose = (np.abs(rgb - bg) <= tol_loose).all(axis=-1)
+    bg_mask = ndimage.binary_propagation(bg_mask, mask=loose | bg_mask)
 
     out = np.asarray(img).copy()
     out[..., 3] = np.where(bg_mask, 0, 255)
