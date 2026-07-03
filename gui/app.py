@@ -19,10 +19,9 @@ from core.workflow import (build_txt2img, SHEET_PROMPT_TEMPLATE,
                            CHAR_PROMPT_TEMPLATE, DEFAULT_CHECKPOINT)
 from core import postprocess as pp
 from core import server
-from core.pipeline import write_meta
+from core.pipeline import write_meta, output_dir
 from core.godot_export import export_tres
 
-OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 HOST = "http://127.0.0.1:8188"
 
 STYLES = {
@@ -77,8 +76,7 @@ def gen_reference(style: str, subject: str, seed: float,
         raise gr.Error("캐릭터 검출 실패 — 다른 시드로 재시도하세요")
     best = max(cells, key=lambda c: c.width * c.height)
 
-    OUTPUT_DIR.mkdir(exist_ok=True)
-    out = OUTPUT_DIR / f"{_stem(subject)}_char_{int(time.time())}.png"
+    out = output_dir() / f"{_stem(subject)}_char_{int(time.time())}.png"
     best.save(out)
     write_meta(out, wf, mode="single", style=style)
     return best, str(out), gr.update(value=str(out))
@@ -99,8 +97,7 @@ def gen_sheet(subject: str, ref_path: str, pose_img, ref_weight: float,
         kwargs["ref_image"] = _upload(ref_path)
         kwargs["ref_weight"] = ref_weight
     if pose_img is not None:
-        tmp = OUTPUT_DIR / "_pose_upload.png"
-        OUTPUT_DIR.mkdir(exist_ok=True)
+        tmp = output_dir() / "_pose_upload.png"
         Image.fromarray(pose_img).save(tmp)
         kwargs["pose_image"] = _upload(str(tmp))
         kwargs["pose_strength"] = pose_strength
@@ -142,8 +139,7 @@ def assemble(cells: list, keep: list[str], subject: str, size: int,
     sprites = pp.cells_to_sprites(chosen, size)
     cols = min(4, len(sprites))
     sheet = pp.quantize_rgba(pp.assemble_sheet(sprites, cols), int(colors))
-    OUTPUT_DIR.mkdir(exist_ok=True)
-    out = OUTPUT_DIR / f"{_stem(subject)}_{size}px_{int(time.time())}.png"
+    out = output_dir() / f"{_stem(subject)}_{size}px_{int(time.time())}.png"
     sheet.save(out)
     tres = str(export_tres(out, size)) if godot else None
     preview = sheet.resize((sheet.width * 4, sheet.height * 4), Image.NEAREST)
@@ -229,8 +225,9 @@ with gr.Blocks(title="SpriteForge") as app:
                  [sheet_view, sheet_file, tres_file])
     btn_stop.click(stop_server, [], [server_msg])
 
-atexit.register(server.shutdown)  # GUI 종료 시 서버도 내림
-
 if __name__ == "__main__":
+    # GUI 프로세스 종료 시에만 서버를 내림 (임포트 시 등록하면
+    # 이 모듈을 임포트한 다른 프로세스가 끝날 때마다 서버가 죽는다)
+    atexit.register(server.shutdown)
     # inbrowser: 실행하면 기본 브라우저 창이 자동으로 열림
     app.launch(server_name="127.0.0.1", server_port=7860, inbrowser=True)

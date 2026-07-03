@@ -75,7 +75,7 @@ def run_batch(jobs_path: str, host: str = "http://127.0.0.1:8188") -> list[dict]
         server.shutdown()
 
     ok = sum(r["ok"] for r in results)
-    manifest = OUTPUT_DIR / f"batch_{time.strftime('%Y%m%d_%H%M%S')}.json"
+    manifest = pipeline.output_dir() / f"batch_{time.strftime('%H%M%S')}.json"
     manifest.write_text(json.dumps(
         {"jobs_file": str(jobs_path), "ok": ok, "failed": len(results) - ok,
          "elapsed_sec": round(time.time() - started, 1), "results": results},

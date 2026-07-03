@@ -16,6 +16,13 @@ from . import postprocess as pp
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 
 
+def output_dir() -> Path:
+    """오늘 날짜 폴더 (outputs/YYYY-MM-DD) — 없으면 생성."""
+    d = OUTPUT_DIR / time.strftime("%Y-%m-%d")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def write_meta(out_path: Path, workflow: dict, **params) -> None:
     """재현용 메타데이터를 출력 PNG 옆 JSON으로 저장 (시드·프롬프트·파라미터)."""
     ks = workflow["5"]["inputs"]
@@ -69,10 +76,10 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         if not keep_alive:
             server.shutdown()
 
-    OUTPUT_DIR.mkdir(exist_ok=True)
+    out_dir = output_dir()
     stem = "".join(ch if ch.isalnum() or ch in "-_" else "_"
                    for ch in "_".join(subject.split()[:4]))
-    raw_path = OUTPUT_DIR / f"{stem}_raw.png"
+    raw_path = out_dir / f"{stem}_raw.png"
     raw_path.write_bytes(raw)
     print(f"[2/4] generated → {raw_path}")
 
@@ -83,7 +90,7 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         # 1단계: 참조용 캐릭터 원본 — 가장 큰 스프라이트 하나를 풀해상도로 저장
         cells = pp.detect_sprites(nobg)
         best = max(cells, key=lambda c: c.width * c.height)
-        out_path = OUTPUT_DIR / f"{stem}_char.png"
+        out_path = out_dir / f"{stem}_char.png"
         best.save(out_path)
         write_meta(out_path, wf, mode="single")
         print(f"[4/4] character {best.width}x{best.height} → {out_path}")
@@ -98,7 +105,7 @@ def run(subject: str, size: int, colors: int, grid: str | None,
     sprites = pp.cells_to_sprites(cells, size)
     sheet = pp.quantize_rgba(pp.assemble_sheet(sprites, cols), colors)
 
-    out_path = OUTPUT_DIR / f"{stem}_{size}px.png"
+    out_path = out_dir / f"{stem}_{size}px.png"
     sheet.save(out_path)
     write_meta(out_path, wf, mode="sheet", size=size, colors=colors,
                sprites=len(sprites), ref=ref, ref_weight=ref_weight if ref else None,
