@@ -17,6 +17,7 @@ CHAR_PROMPT_TEMPLATE = (
 
 IPADAPTER_MODEL = "ip-adapter_sdxl.bin"
 CLIP_VISION_MODEL = "ViT-bigG-14-laion2B-39B-b160k.safetensors"
+CONTROLNET_MODEL = "diffusion_pytorch_model_promax.safetensors"
 
 DEFAULT_NEGATIVE = (
     "blurry, realistic, photo, 3d render, text, watermark, signature, "
@@ -35,15 +36,36 @@ def build_txt2img(
     seed: int | None = None,
     ref_image: str | None = None,
     ref_weight: float = 0.4,
+    pose_image: str | None = None,
+    pose_strength: float = 0.7,
 ) -> dict:
-    """ref_image: 업로드된 참조 이미지 파일명 → IPAdapter로 정체성 주입."""
+    """ref_image: 업로드된 참조 이미지 파일명 → IPAdapter로 정체성 주입.
+    pose_image: 업로드된 스케치 파일명 → ProMax ControlNet(scribble)로 포즈 지정."""
     if seed is None:
         seed = random.randint(0, 2**32 - 1)
     model_src = ["1", 0]
+    pos_src, neg_src = ["2", 0], ["3", 0]
     extra = {}
+    if pose_image:
+        pos_src, neg_src = ["23", 0], ["23", 1]
+        extra |= {
+            "20": {"class_type": "LoadImage",
+                   "inputs": {"image": pose_image}},
+            "21": {"class_type": "ControlNetLoader",
+                   "inputs": {"control_net_name": CONTROLNET_MODEL}},
+            "22": {"class_type": "SetUnionControlNetType",
+                   "inputs": {"control_net": ["21", 0],
+                              "type": "hed/pidi/scribble/ted"}},
+            "23": {"class_type": "ControlNetApplyAdvanced",
+                   "inputs": {"positive": ["2", 0], "negative": ["3", 0],
+                              "control_net": ["22", 0], "image": ["20", 0],
+                              "strength": pose_strength,
+                              "start_percent": 0.0, "end_percent": 1.0,
+                              "vae": ["1", 2]}},
+        }
     if ref_image:
         model_src = ["13", 0]
-        extra = {
+        extra |= {
             "10": {"class_type": "LoadImage",
                    "inputs": {"image": ref_image}},
             "11": {"class_type": "IPAdapterModelLoader",
@@ -71,8 +93,8 @@ def build_txt2img(
               "inputs": {"seed": seed, "steps": steps, "cfg": cfg,
                          "sampler_name": "euler", "scheduler": "normal",
                          "denoise": 1.0,
-                         "model": model_src, "positive": ["2", 0],
-                         "negative": ["3", 0], "latent_image": ["4", 0]}},
+                         "model": model_src, "positive": pos_src,
+                         "negative": neg_src, "latent_image": ["4", 0]}},
         "6": {"class_type": "VAEDecode",
               "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
         "7": {"class_type": "SaveImage",

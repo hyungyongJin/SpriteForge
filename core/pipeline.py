@@ -21,7 +21,8 @@ OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs"
 def run(subject: str, size: int, colors: int, grid: str | None,
         seed: int | None, checkpoint: str | None, raw_prompt: bool,
         host: str, single: bool = False, ref: str | None = None,
-        ref_weight: float = 0.4) -> Path:
+        ref_weight: float = 0.4, pose: str | None = None,
+        pose_strength: float = 0.7) -> Path:
     client = ComfyClient(host)
     if not client.is_alive():
         sys.exit(f"ComfyUI not reachable at {host} — 서버를 먼저 실행하세요")
@@ -35,6 +36,10 @@ def run(subject: str, size: int, colors: int, grid: str | None,
         ref_bytes = Path(ref).read_bytes()
         kwargs["ref_image"] = client.upload_image(ref_bytes, Path(ref).name)
         kwargs["ref_weight"] = ref_weight
+    if pose:
+        pose_bytes = Path(pose).read_bytes()
+        kwargs["pose_image"] = client.upload_image(pose_bytes, Path(pose).name)
+        kwargs["pose_strength"] = pose_strength
     wf = build_txt2img(prompt, **kwargs)
 
     print(f"[1/4] queueing: {prompt[:80]}...")
@@ -94,10 +99,13 @@ def main():
     ap.add_argument("--ref", default=None,
                     help="2단계: 참조 이미지 경로 → IPAdapter로 정체성 주입")
     ap.add_argument("--ref-weight", type=float, default=0.4)
+    ap.add_argument("--pose", default=None,
+                    help="포즈 스케치 경로 → ProMax ControlNet(scribble)")
+    ap.add_argument("--pose-strength", type=float, default=0.7)
     a = ap.parse_args()
     run(a.subject, a.size, a.colors, a.grid,
         a.seed, a.checkpoint, a.raw_prompt, a.host,
-        a.single, a.ref, a.ref_weight)
+        a.single, a.ref, a.ref_weight, a.pose, a.pose_strength)
 
 
 if __name__ == "__main__":
